@@ -1,4 +1,5 @@
 export const interfaceMessages = {
+  "Hora del mockup": "Mockup time",
   "No se pudieron leer las preferencias guardadas.": "Could not read saved preferences.",
   "Procesando": "Processing",
   "Página de origen": "Source page",

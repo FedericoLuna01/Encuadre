@@ -4,7 +4,8 @@ import type { PageAppearance, Profile } from "@/lib/model"
 import { canFrame, frameGeometry, systemChromeSvg } from "@/lib/device-frame"
 import { frameAsset } from "@/lib/device-viewport"
 
-export function DeviceFrame({ profile, src, scale = 1, screenRef, screenProps, appearance, children }: {
+export function DeviceFrame({ profile, src, scale = 1, screenRef, screenProps, appearance, time = "09:41", children }: {
+  time?: string
   children?: ReactNode
   appearance?: PageAppearance
   profile: Profile
@@ -20,7 +21,7 @@ export function DeviceFrame({ profile, src, scale = 1, screenRef, screenProps, a
   return <div className="device-frame-size" style={{ width: g.width * scale, height: g.height * scale }}>
     <div className="device-frame" style={{ width: g.width, height: g.height, transform: `scale(${scale})` }}>
       <div className="device-glass" style={asset ? { maskImage: `url(${asset.mask})`, maskSize: "100% 100%" } : undefined}>
-        {framed && <img className="device-chrome" src={`data:image/svg+xml,${encodeURIComponent(systemChromeSvg(profile, "9:41", appearance))}`} width={g.width} height={g.height} alt={t("Hora, señal, Wi-Fi y batería")} draggable={false}/>}
+        {framed && <img className="device-chrome" src={`data:image/svg+xml,${encodeURIComponent(systemChromeSvg(profile, time, appearance))}`} width={g.width} height={g.height} alt={t("Hora, señal, Wi-Fi y batería")} draggable={false}/>}
         <div className="device-screen" ref={screenRef} style={{ left: g.x, top: g.y, width: viewport.contentWidth, height: viewport.contentHeight }} {...screenProps}>
           {src && <img src={src} width={viewport.contentWidth} height={viewport.contentHeight} alt={t("Página en {name}", { name: profile.name })} draggable={false}/>}
           {children}

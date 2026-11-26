@@ -17,6 +17,14 @@ describe("bounded image output", () => {
 })
 
 describe("untrusted saved preferences", () => {
+  it("keeps valid mockup times and falls back for missing or malformed values", () => {
+    for (const mockupTime of ["00:00", "09:41", "18:30", "23:59"]) {
+      expect(parsePreferences({ mockupTime }).mockupTime).toBe(mockupTime)
+    }
+    for (const mockupTime of [undefined, null, 941, "", "9:41", "24:00", "12:60", "09:41 PM", "18:30\n"]) {
+      expect(parsePreferences({ mockupTime }).mockupTime).toBe("09:41")
+    }
+  })
   it("preserves PDF as the selected download format", () => {
     expect(parsePreferences({ format: "pdf" }).format).toBe("pdf")
   })

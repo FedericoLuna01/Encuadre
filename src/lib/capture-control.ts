@@ -29,7 +29,7 @@ export function capturePlane(message: CaptureControl): void {
 }
 
 export function readCaptureRect(): CaptureRect {
-  const site = document.querySelector<HTMLIFrameElement>('iframe[name="encuadre-site"]')
+  const site = document.querySelector<HTMLElement>(".inline-site")
   if (!site) throw new Error(t("La pantalla del celular todavía no está disponible."))
   const rect = site.getBoundingClientRect()
   if (document.documentElement.classList.contains("inline-snapshot")) return {
@@ -45,7 +45,7 @@ export function readCaptureRect(): CaptureRect {
 }
 
 export function inputPoint(x: number, y: number): CaptureRect {
-  const site = document.querySelector<HTMLIFrameElement>('iframe[name="encuadre-site"]')
+  const site = document.querySelector<HTMLElement>(".inline-site")
   if (!site) throw new Error(t("La pantalla del celular no está disponible."))
   const rect = site.getBoundingClientRect()
   return { ...readCaptureRect(), x: rect.left + x * rect.width / (Number(site.dataset.viewportWidth) || site.clientWidth), y: rect.top + y * rect.height / (Number(site.dataset.viewportHeight) || site.clientHeight) }

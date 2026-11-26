@@ -140,7 +140,7 @@ try {
   await site.getByRole("button", { name: "Probar toque" }).click({ timeout: 5000 })
   await site.getByRole("button", { name: "Listo" }).waitFor()
   assert.ok(await site.evaluate(() => globalThis.touchCount > 0), "mouse input becomes a real trusted touch")
-  const phoneBox = await controls.locator('iframe[name="encuadre-site"]').boundingBox()
+  const phoneBox = await controls.locator('.inline-site').boundingBox()
   await source.mouse.move(phoneBox.x + phoneBox.width * .7, phoneBox.y + phoneBox.height * .7)
   await source.mouse.down()
   await source.mouse.move(phoneBox.x + phoneBox.width * .7, phoneBox.y + phoneBox.height * .3, { steps: 10 })

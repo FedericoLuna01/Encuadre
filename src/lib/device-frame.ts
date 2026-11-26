@@ -70,13 +70,12 @@ async function loadImage(src: string) {
   return image
 }
 
-export async function composeFrame(blob: Blob, profile: Profile, date: string, appearance?: PageAppearance): Promise<Blob> {
+export async function composeFrame(blob: Blob, profile: Profile, time: string, appearance?: PageAppearance): Promise<Blob> {
   const asset = frameAsset(profile)
   if (!asset) throw new Error(t("Este dispositivo no tiene un marco disponible."))
   const g = frameGeometry(profile)
   const output = frameOutputSize(profile)
   const contentUrl = URL.createObjectURL(blob)
-  const time = new Date(date).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
   try {
     const [content, hardware, mask, chrome] = await Promise.all([
       loadImage(contentUrl), loadImage(asset.frame), loadImage(asset.mask),

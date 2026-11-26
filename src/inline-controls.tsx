@@ -13,7 +13,8 @@ import { defaults, initialState, isBusy, profiles, type CaptureState, type Prefe
 import { request } from "@/lib/client"
 import { getPreferences, savePreferences } from "@/lib/store"
 import { DeviceFrame } from "@/components/device-frame"
-import { frameGeometry } from "@/lib/device-frame"
+import { MockupTimeField } from "@/components/mockup-time-field"
+import { canFrame, frameGeometry } from "@/lib/device-frame"
 import { deviceViewport, frameColors } from "@/lib/device-viewport"
 import { profileGroups } from "@/lib/profile-groups"
 import { finishColors } from "@/lib/finish-colors"
@@ -35,6 +36,30 @@ export function InlineControls() {
   const groups = profileGroups(preferences.customProfiles)
   const g = profile ? frameGeometry(profile) : null
   const scale = g ? previewScale === "fit" ? Math.min(1, Math.max(.1, (space.width - 48) / g.width), Math.max(.1, (space.height - 48) / g.height)) : previewScale : 1
+  useEffect(() => {
+    let animation: number
+    let previous = ""
+    function positionSite() {
+      const screen = document.querySelector<HTMLElement>(".inline-site")
+      const glass = document.querySelector<HTMLElement>(".device-glass")
+      if (screen && glass) {
+        const rect = screen.getBoundingClientRect(), mask = glass.getBoundingClientRect()
+        const zoom = rect.width / screen.offsetWidth
+        if (zoom > 0) {
+          const message = { type: "encuadre-site-position", rect: {
+            x: rect.left, y: rect.top, width: screen.offsetWidth, height: screen.offsetHeight, scale: zoom,
+            mask: getComputedStyle(glass).maskImage, maskWidth: mask.width / zoom, maskHeight: mask.height / zoom,
+            maskX: (mask.left - rect.left) / zoom, maskY: (mask.top - rect.top) / zoom, interactive: !busy,
+          } }
+          const serialized = JSON.stringify(message)
+          if (serialized !== previous) { parent.postMessage(message, new URL(source).origin); previous = serialized }
+        }
+      }
+      animation = requestAnimationFrame(positionSite)
+    }
+    if (/^https?:/.test(source)) animation = requestAnimationFrame(positionSite)
+    return () => cancelAnimationFrame(animation)
+  }, [source, busy])
   useEffect(() => {
     if (!workspace.current) return
     const observer = new ResizeObserver(([entry]) => setSpace({ width: entry.contentRect.width, height: entry.contentRect.height }))
@@ -90,8 +115,8 @@ export function InlineControls() {
   }
   return <div className="inline-shell">
     <main className="inline-workspace" ref={workspace} aria-label={t("Vista del celular")}>
-      {profile && viewport && /^https?:/.test(source) && <DeviceFrame profile={profile} src="" scale={scale} appearance={state.appearance}>
-        <iframe name="encuadre-site" className="inline-site" title={t("Página interactiva en {name}", { name: profile.name })} src={source} data-viewport-width={viewport.width} data-viewport-height={viewport.height} style={{ width: viewport.width, height: viewport.height, pointerEvents: busy ? "none" : undefined }} allow="clipboard-read; clipboard-write; fullscreen"/>
+      {profile && viewport && /^https?:/.test(source) && <DeviceFrame profile={profile} src="" scale={scale} appearance={state.appearance} time={preferences.mockupTime}>
+        <div className="inline-site" data-viewport-width={viewport.width} data-viewport-height={viewport.height} style={{ width: viewport.width, height: viewport.height }}/>
       </DeviceFrame>}
     </main>
     <aside className="inline-controls" aria-label={t("Controles de la vista de celular")}>
@@ -102,6 +127,7 @@ export function InlineControls() {
         <Field><FieldLabel>{t("Modelo de dispositivo")}</FieldLabel><Select value={profile?.id ?? ""} disabled={working || busy} onValueChange={id => { const next = [...profiles, ...preferences.customProfiles].find(p => p.id === id); if (next) void run(() => choose(next)) }}><SelectTrigger aria-label={t("Modelo de dispositivo")}><SelectValue placeholder={t("Elegí un modelo")}>{profile?.name}</SelectValue></SelectTrigger><SelectContent position="popper" align="end" className="max-h-[min(24rem,var(--radix-select-content-available-height))]">{groups.map(group => <SelectGroup key={group.label}><SelectLabel>{group.label}</SelectLabel>{group.profiles.map(p => <SelectItem key={p.id} value={p.id}>{p.name} · {p.width} × {p.height}</SelectItem>)}</SelectGroup>)}</SelectContent></Select></Field>
       </FieldGroup><div className="inline-device-meta"><p className="inline-dimensions">{state.viewport ? <><span>{state.viewport.width} × {state.viewport.height}</span><span>{t("Área de la página · CSS px")}</span></> : t("Abriendo la página…")}</p><Button variant="outline" size="sm" aria-label={t("Rotar dispositivo")} disabled={working || busy || !profile} onClick={() => profile && void run(() => choose({ ...profile, width: profile.height, height: profile.width }))}><RotateCw data-icon="inline-start"/>{t("Rotar")}</Button></div></div>
       <FieldGroup className="inline-device-fields">
+        {canFrame(profile) && <MockupTimeField value={preferences.mockupTime} disabled={working || busy} onChange={mockupTime => void run(async () => { const next = { ...preferences, mockupTime }; await savePreferences(next); setPreferences(next) })}/>}
         {profile && finishes && <Field><div className="finish-heading"><FieldLabel id="device-color-label">{t("Color")}</FieldLabel><span id="device-color-name" aria-live="polite">{finishes.colors.find(color => color.id === finishes.selected)?.name}</span></div><ToggleGroup type="single" value={finishes.selected} disabled={working || busy} spacing={1} aria-label={t("Color del dispositivo")} aria-describedby="device-color-name" className="finish-options" onValueChange={color => { if (color) void run(() => choose({ ...profile, color })) }}>{finishes.colors.map(color => <ToggleGroupItem key={color.id} value={color.id} aria-label={color.name} title={color.name} className="finish-option"><span className="finish-swatch" style={{ backgroundColor: finishColors[color.id] }} aria-hidden="true"/></ToggleGroupItem>)}</ToggleGroup></Field>}
         <Field><FieldLabel>{t("Ampliación")}</FieldLabel><Select value={String(previewScale)} disabled={working || busy || !profile} onValueChange={value => void run(async () => { const next = { ...preferences, previewScale: value === "fit" ? "fit" as const : Number(value) }; await savePreferences(next); setPreferences(next); if (profile) setState(await request({ type: "apply", profile, scale: next.previewScale })) })}><SelectTrigger aria-label={t("Ampliación del teléfono")}><SelectValue/></SelectTrigger><SelectContent><SelectGroup><SelectItem value="fit">{t("Ajustar a la ventana")}</SelectItem><SelectItem value="1">100 %</SelectItem><SelectItem value="0.75">75 %</SelectItem><SelectItem value="0.5">50 %</SelectItem></SelectGroup></SelectContent></Select></Field>
       </FieldGroup>

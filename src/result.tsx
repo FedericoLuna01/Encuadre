@@ -11,6 +11,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Brand } from "@/components/brand"
 import { CaptureEditor } from "@/components/capture-editor"
 import { CaptureProgress } from "@/components/capture-progress"
+import { MockupTimeField } from "@/components/mockup-time-field"
 import type { Edit } from "@/lib/editor"
 import { ExportOptions, PdfExportOptions } from "@/components/export-options"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
@@ -88,7 +89,7 @@ function Result() {
     return () => window.clearTimeout(timeout)
   }, [copied])
 
-  useEffect(() => { setCopied(false) }, [edited, withFrame])
+  useEffect(() => { setCopied(false); setDownloaded(false) }, [edited, withFrame, preferences.mockupTime])
 
   useEffect(() => {
     if (!downloaded) return
@@ -149,14 +150,14 @@ function Result() {
     let disposed = false
     let url = ""
     setFraming(true)
-    void composeFrame(record.blob, record.profile, record.createdAt, record.appearance).then(blob => {
+    void composeFrame(record.blob, record.profile, preferences.mockupTime, record.appearance).then(blob => {
       if (disposed) return
       url = URL.createObjectURL(blob)
       setFramedUrl(url); setFramedBlob(blob)
     }).catch(() => { if (!disposed) { setWithFrame(false); setError(t("No se pudo preparar el marco. Podés descargar la página sin marco.")) } })
       .finally(() => { if (!disposed) setFraming(false) })
     return () => { disposed = true; if (url) URL.revokeObjectURL(url) }
-  }, [record, frameAvailable])
+  }, [record, frameAvailable, preferences.mockupTime])
 
   useEffect(() => {
     const container = canvas.current
@@ -269,6 +270,7 @@ function Result() {
         <section className="export-section"><h2>{t("Guardá tu captura")}</h2>
           {frameAvailable && <FieldGroup><Field><FieldLabel>{t("Presentación")}</FieldLabel><ToggleGroup type="single" variant="outline" value={withFrame ? "frame" : "page"} disabled={working || framing || editorBusy} onValueChange={value => { if (value) setWithFrame(value === "frame") }} aria-label={t("Presentación de la captura")}><ToggleGroupItem value="frame">{t("Con marco")}</ToggleGroupItem><ToggleGroupItem value="page">{t("Solo página")}</ToggleGroupItem></ToggleGroup></Field></FieldGroup>}
           {preferences.format === "jpeg" && <ExportOptions preferences={preferences} disabled={working || framing || editorBusy} onChange={value => void run(async () => { await savePreferences(value); setPreferences(value) })}/>}
+          {frameAvailable && withFrame && <FieldGroup><MockupTimeField value={preferences.mockupTime} disabled={working || editorBusy} onChange={mockupTime => void run(async () => { const next = { ...preferences, mockupTime }; await savePreferences(next); setPreferences(next) })}/></FieldGroup>}
           <details className="result-details" open={preferences.format === "pdf" || undefined}><summary>{t("Opciones de PDF")}<ChevronDown aria-hidden="true"/></summary><PdfExportOptions value={preferences.pdf} disabled={working || framing || editorBusy} onChange={pdf => void run(async () => { const value = { ...preferences, pdf }; await savePreferences(value); setPreferences(value) })}/></details>
           <div className="download-actions" role="group" aria-label={t("Descargar captura")}>
             <Button size="lg" className="download-primary" data-downloaded={downloaded} aria-label={t("Descargar {format}", { format: preferences.format === "jpeg" ? "JPG" : preferences.format.toUpperCase() })} disabled={working || framing || editorBusy} onClick={() => void run(() => download())}>

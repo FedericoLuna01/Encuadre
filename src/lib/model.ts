@@ -48,6 +48,7 @@ export function isEmulationSettings(value: unknown): value is EmulationSettings 
 }
 
 export interface Preferences {
+  mockupTime: string
   pdf: PdfOptions
   emulation: EmulationSettings
   profile: Profile | null
@@ -57,7 +58,11 @@ export interface Preferences {
   previewScale: number | "fit"
 }
 
-export const defaults: Preferences = { pdf: defaultPdfOptions, emulation: defaultEmulation, profile: null, customProfiles: [], format: "png", quality: 90, previewScale: "fit" }
+export const defaults: Preferences = { mockupTime: "09:41", pdf: defaultPdfOptions, emulation: defaultEmulation, profile: null, customProfiles: [], format: "png", quality: 90, previewScale: "fit" }
+
+export function isMockupTime(value: unknown): value is string {
+  return typeof value === "string" && value.length === 5 && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
 
 export function isProfile(value: unknown): value is Profile {
   if (!value || typeof value !== "object") return false
@@ -84,6 +89,7 @@ export function parsePreferences(value: unknown): Preferences {
     }
   }
   return {
+    mockupTime: isMockupTime(p.mockupTime) ? p.mockupTime : defaults.mockupTime,
     pdf: parsePdfOptions(p.pdf),
     emulation: isEmulationSettings(p.emulation) ? p.emulation : { ...defaultEmulation },
     profile,

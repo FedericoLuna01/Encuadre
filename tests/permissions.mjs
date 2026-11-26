@@ -13,12 +13,15 @@ assert.equal(manifest.host_permissions, undefined)
 assert.equal(manifest.optional_host_permissions, undefined)
 assert.ok(manifest.permissions.includes("activeTab"))
 const profile = await mkdtemp(join(tmpdir(), "encuadre-permissions-"))
-const server = createServer((_req, res) => {
+let surfaceRequests = 0
+const server = createServer((req, res) => {
+  if (req.url.includes("__encuadre_surface")) surfaceRequests++
   res.setHeader("Content-Type", "text/html;charset=utf-8")
   res.setHeader("X-Frame-Options", "DENY")
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'")
   res.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Permisos reales</title>
     <input aria-label="Nota"><a href="/siguiente">Siguiente</a>
+    <output id="session-cookie">${req.headers.cookie ?? ""}</output>
     <main style="height:1800px;background:#e0eadf">Página de prueba</main><footer>Fin de página</footer>`)
 })
 let context
@@ -27,7 +30,7 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`
   context = await chromium.launchPersistentContext(profile, {
     locale: "es-AR", channel: "chromium", headless: true, viewport: null,
-    args: ["--lang=es", "--enable-unsafe-extension-debugging", `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--window-size=1440,1100"],
+    args: ["--lang=es", "--test-third-party-cookie-phaseout", "--enable-unsafe-extension-debugging", `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--window-size=1440,1100"],
   })
   context.setDefaultTimeout(30000)
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker")
@@ -86,7 +89,9 @@ try {
       },
       close: async () => {
         browser.off("Target.receivedMessageFromTarget", receive)
-        await browser.send("Target.closeTarget", { targetId: popup.targetId })
+        if ((await browser.send("Target.getTargets")).targetInfos.some(target => target.targetId === popup.targetId)) {
+          await browser.send("Target.closeTarget", { targetId: popup.targetId })
+        }
       },
     }
   }
@@ -105,6 +110,15 @@ try {
   console.log("PASS: native toolbar grants access and desktop full capture succeeds with production permissions")
 
   await source.goto(`${origin}/otra-ruta`)
+  await context.addCookies([
+    { name: "session-lax", value: "signed-in", url: origin, sameSite: "Lax", httpOnly: true },
+    { name: "session-strict", value: "signed-in", url: origin, sameSite: "Strict", httpOnly: true },
+    { name: "session-js", value: "signed-in", url: origin, sameSite: "Lax" },
+  ])
+  await source.evaluate(() => {
+    localStorage.setItem("session-test", "local-signed-in")
+    sessionStorage.setItem("session-test", "tab-signed-in")
+  })
   assert.equal(await access(), true, "same-origin navigation preserves the grant")
   await source.getByLabel("Nota").fill("Conservar ñ")
   const emulatorPopup = await openAction()
@@ -114,8 +128,15 @@ try {
   await waitUntil(async () => (await state()).inline && (await state()).emulation)
   const site = await waitUntil(() => source.frames().find(frame => frame.name() === "encuadre-site"))
   const controls = await waitUntil(() => source.frames().find(frame => frame.name() === "encuadre-controls"))
+  assert.match(await site.locator("#session-cookie").innerText(), /session-lax=signed-in/, "phone preview preserves SameSite=Lax login cookies")
+  assert.match(await site.locator("#session-cookie").innerText(), /session-strict=signed-in/, "phone preview preserves SameSite=Strict login cookies")
+  assert.deepEqual(await site.evaluate(() => [localStorage.getItem("session-test"), sessionStorage.getItem("session-test")]), ["local-signed-in", "tab-signed-in"], "phone preview shares the original site's session storage")
+  assert.match(await site.evaluate(() => document.cookie), /session-js=signed-in/, "phone preview preserves JavaScript access to login cookies")
   await site.getByRole("link", { name: "Siguiente" }).click()
   await site.waitForURL(`${origin}/siguiente`)
+  assert.match(await site.evaluate(() => document.cookie), /session-js=signed-in/, "same-origin navigation keeps the login cookie accessible")
+  assert.match(await site.locator("#session-cookie").innerText(), /session-strict=signed-in/, "same-origin navigation keeps the server session")
+  assert.equal(surfaceRequests, 0, "the empty preview surface is served locally without sending a request to the site")
   await waitUntil(async () => (await state()).tabUrl === `${origin}/siguiente`)
   assert.ok(await source.locator("#encuadre-simulator").count())
   const mobileResult = context.waitForEvent("page", { predicate: page => page.url().includes("result.html") }).catch(async error => {

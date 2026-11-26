@@ -11,6 +11,7 @@ function mobileAgent(profile: Profile) {
 interface Session {
   profile: Profile; settings: EmulationSettings; children: Set<string>
   update: Promise<void>
+  surfaceUrl: string
   restoreViewport: { width: number; height: number }
   browser: { width: number; height: number; windowId: number; restoreZoom: number; zoomSettings: chrome.tabs.ZoomSettings }
 }
@@ -23,6 +24,22 @@ async function renderer(debuggee: chrome.debugger.DebuggerSession, profile: Prof
 }
 
 chrome.debugger.onEvent.addListener((source, method, raw) => {
+  if (source.tabId !== undefined && method === "Fetch.requestPaused") {
+    const session = sessions.get(source.tabId)
+    const event = raw as { requestId: string; request: { url: string } }
+    if (session && event.request.url === session.surfaceUrl) {
+      // An empty same-origin surface avoids inheriting the original document's
+      // frame-src policy. Fulfill locally, without calling the site's server.
+      void chrome.debugger.sendCommand(source, "Fetch.fulfillRequest", {
+        requestId: event.requestId, responseCode: 200,
+        responseHeaders: [{ name: "Content-Type", value: "text/html;charset=utf-8" }, { name: "Cache-Control", value: "no-store" }],
+        body: btoa("<!doctype html><html><head></head><body style='margin:0'></body></html>"),
+      }).then(() => chrome.debugger.sendCommand(source, "Fetch.disable")).catch(() => {})
+    } else {
+      void chrome.debugger.sendCommand(source, "Fetch.continueRequest", { requestId: event.requestId }).catch(() => {})
+    }
+    return
+  }
   if (source.tabId === undefined || method !== "Target.attachedToTarget") return
   const session = sessions.get(source.tabId)
   const event = raw as { sessionId: string }
@@ -74,7 +91,7 @@ async function applyEmulation(tabId: number, session: Session, profile: Profile,
   await new Promise(resolve => setTimeout(resolve, 250))
 }
 
-export async function startEmulation(tabId: number, profile: Profile, settings: EmulationSettings) {
+export async function startEmulation(tabId: number, profile: Profile, settings: EmulationSettings, sourceUrl: string) {
   const tab = await chrome.tabs.get(tabId)
   if (!tab.active) await chrome.tabs.update(tabId, { active: true })
   const restoreZoom = await chrome.tabs.getZoom(tabId), zoomSettings = await chrome.tabs.getZoomSettings(tabId)
@@ -87,11 +104,17 @@ export async function startEmulation(tabId: number, profile: Profile, settings: 
   // Chrome adds its debugger banner asynchronously and changes the content
   // bounds. Measure the attached viewport after that native resize settles.
   await new Promise(resolve => setTimeout(resolve, 150))
-  sessions.set(tabId, { profile, settings, children: new Set(), update: Promise.resolve(), restoreViewport: result.result!, browser: { width: browser.width!, height: browser.height!, windowId: tab.windowId, restoreZoom, zoomSettings } })
+  const surface = new URL(sourceUrl)
+  surface.searchParams.set("__encuadre_surface", crypto.randomUUID())
+  surface.hash = ""
+  const surfaceUrl = surface.href
+  sessions.set(tabId, { profile, settings, surfaceUrl, children: new Set(), update: Promise.resolve(), restoreViewport: result.result!, browser: { width: browser.width!, height: browser.height!, windowId: tab.windowId, restoreZoom, zoomSettings } })
   try {
+    await chrome.debugger.sendCommand({ tabId }, "Fetch.enable", { patterns: [{ urlPattern: surfaceUrl.replace(/[?*\\]/g, "\\$&"), resourceType: "Document", requestStage: "Request" }] })
     await configureEmulation(tabId, profile, settings)
     await chrome.debugger.sendCommand({ tabId }, "Target.setAutoAttach", autoAttach)
   } catch (error) { await stopEmulation(tabId); throw error }
+  return surfaceUrl
 }
 
 chrome.windows.onBoundsChanged.addListener(browser => {
@@ -115,6 +138,7 @@ chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
 export async function stopEmulation(tabId: number) {
   const session = sessions.get(tabId)
   sessions.delete(tabId)
+  try { await chrome.debugger.sendCommand({ tabId }, "Fetch.disable") } catch { /* Already detached. */ }
   try { await chrome.debugger.detach({ tabId }) } catch { /* Already detached by Chrome or DevTools. */ }
   if (!session) return
   try {

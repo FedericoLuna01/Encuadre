@@ -85,7 +85,8 @@ async function context(tabId: number): Promise<World> {
   // allFrames only injects into frames covered by the current site grant. The
   // extension UI is intentionally excluded; it communicates through messages.
   const frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, parent: location.ancestorOrigins[0] }) })
-  const frame = frames.find(frame => frame.result?.name === "encuadre-site" && frame.result.parent === `chrome-extension://${chrome.runtime.id}`)
+  const tab = await chrome.tabs.get(tabId)
+  const frame = frames.find(frame => frame.frameId !== 0 && frame.result?.name === "encuadre-site" && frame.result.parent === new URL(tab.url!).origin)
   if (!frame) throw new Error(t("La página del celular todavía se está abriendo."))
   return { frameId: frame.frameId }
 }
@@ -175,11 +176,12 @@ async function openView() {
   const original = await evaluate(tabId, { frameId: 0 }, inspectPage)
   await setFrameRule(tabId, original.href)
   const settings = (await getPreferences()).emulation
-  try { await startEmulation(tabId, state.appliedProfile, settings) }
+  let surfaceUrl: string
+  try { surfaceUrl = await startEmulation(tabId, state.appliedProfile, settings, original.href) }
   catch (error) { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [RULE_ID] }); throw error }
   update({ inline: true, emulation: settings, error: undefined })
   try {
-    await evaluate(tabId, { frameId: 0 }, mountInlineView, chrome.runtime.getURL(`simulator.html?inline=1&source=${encodeURIComponent(original.href)}`), t("Vista de celular de Encuadre"))
+    await evaluate(tabId, { frameId: 0 }, mountInlineView, chrome.runtime.getURL(`simulator.html?inline=1&source=${encodeURIComponent(original.href)}`), t("Vista de celular de Encuadre"), original.href, surfaceUrl)
     const deadline = Date.now() + 15000
     for (;;) {
       try {
