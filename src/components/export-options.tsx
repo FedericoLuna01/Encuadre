@@ -21,7 +21,7 @@ export function PdfExportOptions({ value, onChange, disabled = false }: { value:
       <FieldLabel htmlFor="pdf-layout">{t("Páginas")}</FieldLabel>
       <Select value={value.layout} disabled={disabled} onValueChange={layout => { if (layout === "paged" || layout === "single") onChange({ ...value, layout }) }}>
         <SelectTrigger id="pdf-layout" className="w-full"><SelectValue/></SelectTrigger>
-        <SelectContent><SelectGroup><SelectItem value="paged">{t("Hojas A4")}</SelectItem><SelectItem value="single">{t("Una sola página larga")}</SelectItem></SelectGroup></SelectContent>
+        <SelectContent><SelectGroup><SelectItem value="single">{t("Una sola página larga")}</SelectItem><SelectItem value="paged">{t("Hojas A4")}</SelectItem></SelectGroup></SelectContent>
       </Select>
     </Field>
     {value.layout === "paged" && <>

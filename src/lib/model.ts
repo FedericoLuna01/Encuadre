@@ -28,12 +28,12 @@ export const profiles: Profile[] = [
 
 export type ExportFormat = "png" | "jpeg" | "pdf"
 export interface PdfOptions { layout: "paged" | "single"; orientation: "portrait" | "landscape"; margin: number }
-export const defaultPdfOptions: PdfOptions = { layout: "paged", orientation: "portrait", margin: 10 }
+export const defaultPdfOptions: PdfOptions = { layout: "single", orientation: "portrait", margin: 10 }
 export function parsePdfOptions(value: unknown): PdfOptions {
   if (!value || typeof value !== "object") return { ...defaultPdfOptions }
   const options = value as Record<string, unknown>
   return {
-    layout: options.layout === "single" ? "single" : "paged",
+    layout: options.layout === "paged" ? "paged" : defaultPdfOptions.layout,
     orientation: options.orientation === "landscape" ? "landscape" : "portrait",
     margin: typeof options.margin === "number" && Number.isFinite(options.margin) ? Math.min(30, Math.max(0, Math.round(options.margin))) : defaultPdfOptions.margin,
   }
